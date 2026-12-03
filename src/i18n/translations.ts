@@ -80,7 +80,9 @@ export const translations = {
     img2pdfMarginLabel: 'Margini',
     img2pdfMarginNone: 'Nessuno (0 pt)',
     img2pdfMarginSmall: 'Piccoli (20 pt)',
-    img2pdfMarginMedium: 'Medi (40 pt)'
+    img2pdfMarginMedium: 'Medi (40 pt)',
+    toolReader: 'Lettore PDF',
+    readerHint: 'Carica un PDF per leggerlo offline direttamente in app.'
   },
   en: {
     appTitle: 'IOwnPDF',
@@ -161,7 +163,9 @@ export const translations = {
     img2pdfMarginLabel: 'Margins',
     img2pdfMarginNone: 'None (0 pt)',
     img2pdfMarginSmall: 'Small (20 pt)',
-    img2pdfMarginMedium: 'Medium (40 pt)'
+    img2pdfMarginMedium: 'Medium (40 pt)',
+    toolReader: 'PDF Reader',
+    readerHint: 'Load a PDF to read it offline directly in the app.'
   }
 } as const;
 

@@ -12,6 +12,7 @@ import { compressPdf, convertToPdfA } from './core/gsClient';
 import type { CompressionQuality, PdfAConformance } from './workers/gsWorker';
 
 export type ActiveTool =
+  | 'reader'
   | 'merge'
   | 'split'
   | 'organize'
@@ -53,6 +54,16 @@ const fileInput = document.getElementById('file-input') as HTMLInputElement;
 const workspaceArea = document.getElementById('workspace-area')!;
 const fileListEl = document.getElementById('file-list')!;
 
+// Riferimento lazy al cleanup del PDF Reader (evita di importare pdfjs-dist nel bundle iniziale)
+let cleanupReaderFn: (() => void) | null = null;
+
+function teardownReader(): void {
+  if (cleanupReaderFn) {
+    cleanupReaderFn();
+    cleanupReaderFn = null;
+  }
+}
+
 function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) {
     return `${(bytes / 1024).toFixed(1)} KB`;
@@ -76,6 +87,9 @@ function clearImageFiles(): void {
 // ============================================================================
 
 function renderToolOptions(): void {
+  // Libera sempre le risorse del reader prima di cambiare vista o ricaricare
+  teardownReader();
+
   // Aggiorna i tipi di file accettati dalla dropzone
   if (state.activeTool === 'img2pdf') {
     fileInput.accept = 'image/png,image/jpeg,image/webp,image/bmp,image/gif,image/avif';
@@ -83,14 +97,38 @@ function renderToolOptions(): void {
     fileInput.accept = 'application/pdf';
   }
 
-  // Nasconde il pulsante "Applica in RAM" solo su PDF->Immagini (che produce PNG/JPG e non un PDF)
-  if (state.activeTool === 'pdf2img') {
+  // Gestisce la visibilità dei pulsanti di azione in base allo strumento
+  if (state.activeTool === 'reader') {
     chainBtn.classList.add('hidden');
+    processBtn.classList.add('hidden');
   } else {
-    chainBtn.classList.remove('hidden');
+    processBtn.classList.remove('hidden');
+    if (state.activeTool === 'pdf2img') {
+      chainBtn.classList.add('hidden');
+    } else {
+      chainBtn.classList.remove('hidden');
+    }
   }
 
   switch (state.activeTool) {
+    case 'reader':
+      toolOptionsEl.innerHTML = `
+        <div id="reader-container" class="min-h-32 flex items-center justify-center text-sm text-slate-400">
+          <span data-i18n="readerHint"></span>
+        </div>
+      `;
+      if (state.files.length > 0) {
+        const readerEl = document.getElementById('reader-container')!;
+        const targetFile = state.files[0];
+        import('./core/pdfReader').then(({ renderPdfReader, destroyPdfReader }) => {
+          // Verifica che l'utente sia ancora sul reader prima di montare
+          if (state.activeTool !== 'reader') return;
+          cleanupReaderFn = destroyPdfReader;
+          renderPdfReader(targetFile.buffer, readerEl, targetFile.name);
+        });
+      }
+      break;
+
     case 'merge':
       toolOptionsEl.innerHTML = `<p class="text-sm text-slate-400" data-i18n="mergeHint"></p>`;
       break;
@@ -380,7 +418,7 @@ async function handleFiles(fileList: FileList | File[]) {
     });
   }
   renderFileList();
-  if (state.activeTool === 'organize') {
+  if (state.activeTool === 'organize' || state.activeTool === 'reader') {
     renderToolOptions();
   }
 }
@@ -448,7 +486,9 @@ function renderFileList(): void {
         state.files = state.files.filter((f) => f.id !== id);
       }
       renderFileList();
-      if (state.activeTool === 'organize') renderToolOptions();
+      if (state.activeTool === 'organize' || state.activeTool === 'reader') {
+        renderToolOptions();
+      }
     });
   });
 
@@ -467,7 +507,9 @@ function renderFileList(): void {
         state.files.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
       }
       renderFileList();
-      if (state.activeTool === 'organize') renderToolOptions();
+      if (state.activeTool === 'organize' || state.activeTool === 'reader') {
+        renderToolOptions();
+      }
     }
   });
 }
@@ -492,6 +534,7 @@ document.getElementById('clear-files')!.addEventListener('click', () => {
     clearImageFiles();
   } else {
     state.files = [];
+    teardownReader();
   }
   renderFileList();
 });
@@ -719,7 +762,7 @@ async function acquireSaveHandle(
 
 // Pulsante 2: Elabora ed Esporta su disco (con scelta percorso immediata!)
 processBtn.addEventListener('click', async () => {
-  if (!hasActiveFiles()) return;
+  if (!hasActiveFiles() || state.activeTool === 'reader') return;
 
   try {
     const firstFile = state.files[0];
@@ -920,6 +963,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
       // Reset pulito dello stato in RAM senza tentare connessioni di rete
       state.files = [];
       clearImageFiles();
+      teardownReader();
       renderFileList();
       renderToolOptions();
       return;
@@ -936,7 +980,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
   // 1. Ctrl + S oppure Ctrl + Invio -> Elabora ed Esporta
   if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 's' || (e.key === 'Enter' && !e.shiftKey))) {
     e.preventDefault();
-    if (!processBtn.disabled && hasActiveFiles()) {
+    if (!processBtn.disabled && !processBtn.classList.contains('hidden') && hasActiveFiles()) {
       processBtn.click();
     }
     return;
@@ -989,6 +1033,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
       clearImageFiles();
     } else {
       state.files = [];
+      teardownReader();
     }
     renderFileList();
   }
