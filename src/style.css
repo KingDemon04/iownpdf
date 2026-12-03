@@ -37,3 +37,11 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #FD3901;
 }
+
+/* Override selezione per PDF.js TextLayer */
+.textLayer {
+  z-index: 2;
+}
+.textLayer ::selection {
+  background: rgba(99, 102, 241, 0.35);
+}

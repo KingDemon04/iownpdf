@@ -1,7 +1,7 @@
 {
   "name": "local-pdf-studio",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
 "scripts": {
     "postinstall": "node -e \"const fs=require('fs'); fs.mkdirSync('public/wasm',{recursive:true}); fs.copyFileSync('node_modules/@jspawn/ghostscript-wasm/gs.wasm','public/wasm/gs.wasm'); fs.copyFileSync('node_modules/@jspawn/ghostscript-wasm/gs.js','public/wasm/gs.js');\"",

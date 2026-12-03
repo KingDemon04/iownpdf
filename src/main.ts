@@ -8,7 +8,7 @@ import type {
   ImagePageSize,
   ImageOrientation
 } from './core/pdfActions';
-import { compressPdf, convertToPdfA } from './core/gsClient';
+import { compressPdf, convertToPdfA, protectPdf, unlockPdf } from './core/gsClient';
 import type { CompressionQuality, PdfAConformance } from './workers/gsWorker';
 
 export type ActiveTool =
@@ -22,7 +22,8 @@ export type ActiveTool =
   | 'pdf2img'
   | 'img2pdf'
   | 'compress'
-  | 'pdfa';
+  | 'pdfa'
+  | 'protect';
 
 export interface LoadedPdfFile {
   id: string;
@@ -40,7 +41,7 @@ export interface LoadedImageFile {
 }
 
 const state = {
-  activeTool: 'merge' as ActiveTool,
+  activeTool: 'reader' as ActiveTool,
   files: [] as LoadedPdfFile[],
   imageFiles: [] as LoadedImageFile[]
 };
@@ -103,7 +104,7 @@ function renderToolOptions(): void {
     processBtn.classList.add('hidden');
   } else {
     processBtn.classList.remove('hidden');
-    if (state.activeTool === 'pdf2img') {
+    if (state.activeTool === 'pdf2img' || state.activeTool === 'protect') {
       chainBtn.classList.add('hidden');
     } else {
       chainBtn.classList.remove('hidden');
@@ -331,6 +332,38 @@ function renderToolOptions(): void {
         </div>
       `;
       break;
+
+    case 'protect':
+      toolOptionsEl.innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-2xl">
+          <div class="flex flex-col gap-1.5">
+            <label for="protect-mode" class="text-xs font-semibold text-slate-300" data-i18n="protectModeLabel"></label>
+            <select id="protect-mode" class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-indigo-500">
+              <option value="lock" data-i18n="protectModeLock"></option>
+              <option value="unlock" data-i18n="protectModeUnlock"></option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label for="protect-password" class="text-xs font-semibold text-slate-300" data-i18n="protectPasswordLabel"></label>
+            <input
+              id="protect-password"
+              type="password"
+              autocomplete="off"
+              placeholder="${i18n.t('protectPasswordPlaceholder')}"
+              class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+        </div>
+      `;
+      const protectModeSelect = document.getElementById('protect-mode') as HTMLSelectElement | null;
+      protectModeSelect?.addEventListener('change', () => {
+        if (protectModeSelect.value === 'unlock') {
+          chainBtn.classList.remove('hidden');
+        } else {
+          chainBtn.classList.add('hidden');
+        }
+      });
+      break;
   }
 
   i18n.updateDOM();
@@ -344,6 +377,10 @@ const langToggleBtn = document.getElementById('lang-toggle')!;
 function refreshLangUI() {
   i18n.updateDOM();
   langToggleBtn.textContent = i18n.getLang() === 'it' ? '🇮🇹 IT' : '🇬🇧 EN';
+  const pwdInput = document.getElementById('protect-password') as HTMLInputElement | null;
+  if (pwdInput) {
+    pwdInput.placeholder = i18n.t('protectPasswordPlaceholder');
+  }
 }
 langToggleBtn.addEventListener('click', () => {
   i18n.toggleLang();
@@ -693,6 +730,21 @@ async function produceSinglePdfResult(): Promise<{ bytes: Uint8Array; fileName: 
     return { bytes, fileName: `${baseName}_PDFA-${level}b.pdf` };
   }
 
+  if (state.activeTool === 'protect') {
+    const modeEl = document.getElementById('protect-mode') as HTMLSelectElement;
+    const pwdEl = document.getElementById('protect-password') as HTMLInputElement;
+    const mode = modeEl?.value || 'lock';
+    const password = pwdEl?.value || '';
+
+    if (mode === 'unlock') {
+      const bytes = await unlockPdf(firstFile.buffer, password);
+      return { bytes, fileName: `${baseName}_unlocked.pdf` };
+    } else {
+      const bytes = await protectPdf(firstFile.buffer, password);
+      return { bytes, fileName: `${baseName}_protected.pdf` };
+    }
+  }
+
   return null;
 }
 
@@ -765,6 +817,17 @@ processBtn.addEventListener('click', async () => {
   if (!hasActiveFiles() || state.activeTool === 'reader') return;
 
   try {
+    // Validazione rapida password prima di aprire la finestra di salvataggio
+    if (state.activeTool === 'protect') {
+      const modeEl = document.getElementById('protect-mode') as HTMLSelectElement | null;
+      const pwdEl = document.getElementById('protect-password') as HTMLInputElement | null;
+      if ((modeEl?.value || 'lock') === 'lock' && !pwdEl?.value) {
+        pwdEl?.focus();
+        alert(i18n.t('protectPasswordPlaceholder'));
+        return;
+      }
+    }
+
     const firstFile = state.files[0];
     const baseName =
       state.activeTool === 'img2pdf'
@@ -821,7 +884,7 @@ processBtn.addEventListener('click', async () => {
       return;
     }
 
-    // Tutti gli altri strumenti (Merge, Split singolo, Organize, Number, Watermark, Sanitize, Img2Pdf, Compress, PDF/A)
+    // Tutti gli altri strumenti (Merge, Split singolo, Organize, Number, Watermark, Sanitize, Img2Pdf, Compress, PDF/A, Protect)
     const suffixMap: Record<string, string> = {
       merge: 'merged',
       split: 'split',
@@ -831,7 +894,8 @@ processBtn.addEventListener('click', async () => {
       sanitize: 'sanitized',
       img2pdf: 'images',
       compress: 'compressed',
-      pdfa: `PDFA-${(document.getElementById('pdfa-standard') as HTMLSelectElement)?.value || '2'}b`
+      pdfa: `PDFA-${(document.getElementById('pdfa-standard') as HTMLSelectElement)?.value || '2'}b`,
+      protect: (document.getElementById('protect-mode') as HTMLSelectElement)?.value === 'unlock' ? 'unlocked' : 'protected'
     };
     const suggestedFileName = `${baseName}_${suffixMap[state.activeTool] || 'out'}.pdf`;
 
@@ -858,6 +922,8 @@ processBtn.addEventListener('click', async () => {
 if ('launchQueue' in window) {
   (window as any).launchQueue.setConsumer(async (launchParams: any) => {
     if (!launchParams.files?.length) return;
+    const readerBtn = document.querySelector<HTMLButtonElement>('.tool-btn[data-tool="reader"]');
+    readerBtn?.click();
     const files: File[] = [];
     for (const handle of launchParams.files) {
       files.push(await handle.getFile());

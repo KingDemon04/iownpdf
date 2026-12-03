@@ -3,10 +3,12 @@ export type PdfAConformance = '1' | '2' | '3';
 
 export interface GsWorkerRequest {
   id: string;
-  action: 'compress' | 'pdfa';
+  action: 'compress' | 'pdfa' | 'protect' | 'unlock';
   buffer: ArrayBuffer;
   compressQuality?: CompressionQuality;
   pdfaLevel?: PdfAConformance;
+  userPassword?: string;
+  ownerPassword?: string;
 }
 
 export interface GsWorkerResponse {
@@ -54,7 +56,15 @@ async function getGhostscriptFactory(): Promise<any> {
 }
 
 self.onmessage = async (event: MessageEvent<GsWorkerRequest>) => {
-  const { id, action, buffer, compressQuality = '/ebook', pdfaLevel = '2' } = event.data;
+  const {
+    id,
+    action,
+    buffer,
+    compressQuality = '/ebook',
+    pdfaLevel = '2',
+    userPassword = '',
+    ownerPassword = ''
+  } = event.data;
 
   try {
     const initGhostscript = await getGhostscriptFactory();
@@ -85,7 +95,7 @@ self.onmessage = async (event: MessageEvent<GsWorkerRequest>) => {
         '-sOutputFile=/output.pdf',
         '/input.pdf'
       ];
-} else if (action === 'pdfa') {
+    } else if (action === 'pdfa') {
       args = [
         '-sDEVICE=pdfwrite',
         `-dPDFA=${pdfaLevel}`,
@@ -103,10 +113,40 @@ self.onmessage = async (event: MessageEvent<GsWorkerRequest>) => {
       if (String(pdfaLevel) === '1') {
         args.splice(4, 0, '-dHaveTransparency=false');
       }
+    } else if (action === 'protect') {
+      if (!userPassword) {
+        throw new Error('Inserisci una password per proteggere il PDF.');
+      }
+      args = [
+        '-sDEVICE=pdfwrite',
+        '-dCompatibilityLevel=1.4',
+        '-dEncryptionR=3',
+        '-dKeyLength=128',
+        `-sUserPassword=${userPassword}`,
+        `-sOwnerPassword=${ownerPassword || userPassword}`,
+        '-dNOPAUSE',
+        '-dQUIET',
+        '-dBATCH',
+        '-sOutputFile=/output.pdf',
+        '/input.pdf'
+      ];
+    } else if (action === 'unlock') {
+      args = [
+        '-sDEVICE=pdfwrite',
+        '-dNOPAUSE',
+        '-dQUIET',
+        '-dBATCH',
+        `-sPDFPassword=${userPassword}`,
+        '-sOutputFile=/output.pdf',
+        '/input.pdf'
+      ];
     }
 
     const exitCode = gs.callMain(args);
     if (exitCode !== 0) {
+      if (action === 'unlock') {
+        throw new Error('Password errata o impossibile sbloccare il PDF.');
+      }
       throw new Error(`Codice di uscita Ghostscript: ${exitCode}`);
     }
 
@@ -130,7 +170,7 @@ self.onmessage = async (event: MessageEvent<GsWorkerRequest>) => {
     const response: GsWorkerResponse = {
       id,
       success: false,
-      error: err?.message || 'Errore durante l\'elaborazione PDF'
+      error: err?.message || "Errore durante l'elaborazione PDF"
     };
     (self as unknown as Worker).postMessage(response);
   }

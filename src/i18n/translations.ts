@@ -82,7 +82,17 @@ export const translations = {
     img2pdfMarginSmall: 'Piccoli (20 pt)',
     img2pdfMarginMedium: 'Medi (40 pt)',
     toolReader: 'Lettore PDF',
-    readerHint: 'Carica un PDF per leggerlo offline direttamente in app.'
+    readerHint: 'Carica un PDF per leggerlo offline direttamente in app.',
+    toolProtect: 'Proteggi / Sblocca',
+    protectModeLabel: 'Modalità',
+    protectModeLock: 'Proteggi con Password (Cifra)',
+    protectModeUnlock: 'Sblocca PDF (Rimuovi Password)',
+    protectPasswordLabel: 'Password',
+    protectPasswordPlaceholder: 'Inserisci password...',
+    readerPwdTitle: 'PDF protetto da password',
+    readerPwdPrompt: 'Inserisci la password per aprire il documento.',
+    readerPwdWrong: 'Password errata. Riprova.',
+    readerPwdUnlockBtn: 'Sblocca e Apri'
   },
   en: {
     appTitle: 'IOwnPDF',
@@ -165,7 +175,17 @@ export const translations = {
     img2pdfMarginSmall: 'Small (20 pt)',
     img2pdfMarginMedium: 'Medium (40 pt)',
     toolReader: 'PDF Reader',
-    readerHint: 'Load a PDF to read it offline directly in the app.'
+    readerHint: 'Load a PDF to read it offline directly in the app.',
+    toolProtect: 'Protect / Unlock',
+    protectModeLabel: 'Mode',
+    protectModeLock: 'Protect with Password (Encrypt)',
+    protectModeUnlock: 'Unlock PDF (Remove Password)',
+    protectPasswordLabel: 'Password',
+    protectPasswordPlaceholder: 'Enter password...',
+    readerPwdTitle: 'Password-Protected PDF',
+    readerPwdPrompt: 'Enter the password to view this document.',
+    readerPwdWrong: 'Incorrect password. Please try again.',
+    readerPwdUnlockBtn: 'Unlock & Open'
   }
 } as const;
 

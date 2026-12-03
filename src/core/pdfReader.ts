@@ -1,5 +1,8 @@
 import * as pdfjsLib from 'pdfjs-dist';
 
+import 'pdfjs-dist/web/pdf_viewer.css';
+import { i18n } from '../i18n/i18n';
+
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.mjs',
   import.meta.url
@@ -24,8 +27,60 @@ export async function renderPdfReader(
   container.innerHTML = '';
   container.className = 'flex flex-col gap-3 w-full';
 
-  const loadingTask = pdfjsLib.getDocument({ data: buffer.slice(0) });
+const loadingTask = pdfjsLib.getDocument({ data: buffer.slice(0) });
+
+  // Permette di annullare il caricamento se l'utente cambia strumento mentre è aperto il prompt password
+  activeCleanup = () => {
+    loadingTask.destroy().catch(() => {});
+  };
+
+  loadingTask.onPassword = (
+    updatePassword: (password: string) => void,
+    reason: number
+  ) => {
+    const isWrong = reason === pdfjsLib.PasswordResponses.INCORRECT_PASSWORD;
+
+const msgKey = isWrong ? 'readerPwdWrong' : 'readerPwdPrompt';
+
+    container.innerHTML = `
+      <form id="rdr-pwd-form" class="max-w-sm w-full mx-auto my-8 p-5 rounded-xl bg-slate-900 border border-slate-800 flex flex-col gap-3 shadow-lg">
+        <div class="text-sm font-semibold text-slate-100 flex items-center gap-2">
+          <span>🔒</span>
+          <span data-i18n="readerPwdTitle">${i18n.t('readerPwdTitle')}</span>
+        </div>
+        <p class="text-xs ${isWrong ? 'text-rose-400' : 'text-slate-400'}" data-i18n="${msgKey}">
+          ${i18n.t(msgKey)}
+        </p>
+        <input
+          id="rdr-pwd-input"
+          type="password"
+          autocomplete="off"
+          required
+          placeholder="${i18n.t('protectPasswordPlaceholder')}"
+          class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-indigo-500"
+        />
+        <button
+          type="submit"
+          data-i18n="readerPwdUnlockBtn"
+          class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition cursor-pointer"
+        >
+          ${i18n.t('readerPwdUnlockBtn')}
+        </button>
+      </form>
+    `;
+
+    const form = container.querySelector<HTMLFormElement>('#rdr-pwd-form')!;
+    const input = container.querySelector<HTMLInputElement>('#rdr-pwd-input')!;
+    input.focus();
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      updatePassword(input.value);
+    });
+  };
+
   const pdfDoc = await loadingTask.promise;
+  container.innerHTML = ''; // Rimuove il form password prima di montare toolbar e pagine
   const numPages = pdfDoc.numPages;
 
   let currentScale = 1.25;
@@ -94,7 +149,7 @@ export async function renderPdfReader(
   const darkBtn = toolbar.querySelector<HTMLButtonElement>('#rdr-dark')!;
 
   // --------------------------------------------------------------------------
-  // 3. SLOT VIRTUALIZZATI DELLE PAGINE
+  // 3. SLOT VIRTUALIZZATI DELLE PAGINE (CANVAS + TEXT LAYER)
   // --------------------------------------------------------------------------
   const firstPage = await pdfDoc.getPage(1);
   const defaultVp = firstPage.getViewport({ scale: 1 });
@@ -112,6 +167,10 @@ export async function renderPdfReader(
     const canvas = document.createElement('canvas');
     canvas.className = 'block';
     slot.appendChild(canvas);
+
+    const textLayerDiv = document.createElement('div');
+    textLayerDiv.className = 'textLayer select-text';
+    slot.appendChild(textLayerDiv);
 
     viewportEl.appendChild(slot);
     pageSlots.push(slot);
@@ -142,6 +201,23 @@ export async function renderPdfReader(
 
       const ctx = canvas.getContext('2d')!;
       await page.render({ canvasContext: ctx, viewport: renderViewport, canvas }).promise;
+      if (gen !== renderGeneration) return;
+
+      // Renderizza il TextLayer sovrapposto per selezionare e copiare il testo
+      const textLayerDiv = slot.querySelector<HTMLDivElement>('.textLayer')!;
+      textLayerDiv.innerHTML = '';
+      textLayerDiv.style.setProperty('--scale-factor', String(currentScale));
+      textLayerDiv.style.setProperty('--total-scale-factor', String(currentScale));
+
+      const textContent = await page.getTextContent();
+      if (gen !== renderGeneration) return;
+
+      const textLayer = new pdfjsLib.TextLayer({
+        textContentSource: textContent,
+        container: textLayerDiv,
+        viewport: cssViewport
+      });
+      await textLayer.render();
     } catch {
       // Ignora se il documento è stato distrutto durante il rendering
     }
@@ -154,6 +230,10 @@ export async function renderPdfReader(
     if (canvas) {
       canvas.width = 0;
       canvas.height = 0;
+    }
+    const textLayerDiv = slot.querySelector<HTMLDivElement>('.textLayer');
+    if (textLayerDiv) {
+      textLayerDiv.innerHTML = '';
     }
   };
 

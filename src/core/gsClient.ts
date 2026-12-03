@@ -82,3 +82,33 @@ export async function convertToPdfA(
     pdfaLevel
   });
 }
+
+/**
+ * Cifra il PDF con password (128-bit) tramite Ghostscript.
+ */
+export async function protectPdf(
+  buffer: ArrayBuffer,
+  userPassword: string,
+  ownerPassword?: string
+): Promise<Uint8Array> {
+  return runGsTask({
+    action: 'protect',
+    buffer,
+    userPassword,
+    ownerPassword: ownerPassword || userPassword
+  });
+}
+
+/**
+ * Rimuove la password da un PDF protetto tramite Ghostscript.
+ */
+export async function unlockPdf(
+  buffer: ArrayBuffer,
+  password: string
+): Promise<Uint8Array> {
+  return runGsTask({
+    action: 'unlock',
+    buffer,
+    userPassword: password
+  });
+}
