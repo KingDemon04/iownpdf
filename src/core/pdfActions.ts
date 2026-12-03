@@ -405,3 +405,121 @@ export async function normalizeTransparencyGroups(buffer: ArrayBuffer): Promise<
   const bytes = await pdfDoc.save();
   return new Uint8Array(bytes).buffer;
 }
+
+// ============================================================================
+// 7. IMMAGINI IN PDF (IMAGES TO PDF)
+// ============================================================================
+
+export type ImagePageSize = 'fit' | 'a4' | 'letter';
+export type ImageOrientation = 'auto' | 'portrait' | 'landscape';
+
+export interface ImagesToPdfOptions {
+  pageSize: ImagePageSize;
+  orientation: ImageOrientation;
+  margin: number; // in punti PDF (es. 0, 20, 40)
+}
+
+/**
+ * Converte formati non nativi per pdf-lib (WebP, BMP, AVIF, ecc.) in PNG via Canvas.
+ */
+async function rasterizeImageToPng(file: File): Promise<ArrayBuffer> {
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    bitmap.close();
+    throw new Error('Impossibile inizializzare il contesto Canvas 2D.');
+  }
+
+  ctx.drawImage(bitmap, 0, 0);
+  bitmap.close();
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob(resolve, 'image/png')
+  );
+  if (!blob) throw new Error(`Conversione fallita per l'immagine: ${file.name}`);
+
+  return await blob.arrayBuffer();
+}
+
+export async function imagesToPdf(
+  files: File[],
+  options: ImagesToPdfOptions
+): Promise<Uint8Array> {
+  if (files.length === 0) {
+    throw new Error('Seleziona almeno un\'immagine da convertire.');
+  }
+
+  const pdfDoc = await PDFDocument.create();
+
+  // Dimensioni standard in punti PDF (72 DPI)
+  const PAGE_SIZES = {
+    a4: { w: 595.28, h: 841.89 },
+    letter: { w: 612, h: 792 }
+  };
+
+  for (const file of files) {
+    const mime = file.type.toLowerCase();
+    let embeddedImage;
+
+    if (mime === 'image/jpeg' || mime === 'image/jpg') {
+      const bytes = await file.arrayBuffer();
+      embeddedImage = await pdfDoc.embedJpg(bytes);
+    } else if (mime === 'image/png') {
+      const bytes = await file.arrayBuffer();
+      embeddedImage = await pdfDoc.embedPng(bytes);
+    } else {
+      // Fallback universale per WebP, BMP, GIF, AVIF, ecc.
+      const pngBytes = await rasterizeImageToPng(file);
+      embeddedImage = await pdfDoc.embedPng(pngBytes);
+    }
+
+    const imgW = embeddedImage.width;
+    const imgH = embeddedImage.height;
+
+    if (options.pageSize === 'fit') {
+      const m = options.margin;
+      const page = pdfDoc.addPage([imgW + m * 2, imgH + m * 2]);
+      page.drawImage(embeddedImage, {
+        x: m,
+        y: m,
+        width: imgW,
+        height: imgH
+      });
+    } else {
+      const base = PAGE_SIZES[options.pageSize];
+      const isImgLandscape = imgW > imgH;
+
+      let useLandscape = false;
+      if (options.orientation === 'landscape') useLandscape = true;
+      else if (options.orientation === 'auto') useLandscape = isImgLandscape;
+
+      const pageW = useLandscape ? base.h : base.w;
+      const pageH = useLandscape ? base.w : base.h;
+      const page = pdfDoc.addPage([pageW, pageH]);
+
+      const m = options.margin;
+      const maxW = Math.max(pageW - m * 2, 10);
+      const maxH = Math.max(pageH - m * 2, 10);
+
+      // Scala mantenendo l'aspect ratio e centra nella pagina
+      const scale = Math.min(maxW / imgW, maxH / imgH);
+      const drawW = imgW * scale;
+      const drawH = imgH * scale;
+      const x = (pageW - drawW) / 2;
+      const y = (pageH - drawH) / 2;
+
+      page.drawImage(embeddedImage, {
+        x,
+        y,
+        width: drawW,
+        height: drawH
+      });
+    }
+  }
+
+  return await pdfDoc.save();
+}

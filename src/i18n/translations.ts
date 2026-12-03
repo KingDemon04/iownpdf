@@ -69,7 +69,18 @@ export const translations = {
     aboutPrivacyBody: 'IOwnPDF opera esclusivamente in locale tramite WebAssembly e Web Workers. Nessun documento, metadato o telemetria viene mai trasmesso a server esterni. I dati risiedono unicamente nella memoria RAM volatile del dispositivo e vengono distrutti alla chiusura della scheda.',
     aboutLicenseTitle: 'Diritti d’Autore e Dichiarazione di Esclusione di Responsabilità',
     aboutLicenseBody: 'Tutti i diritti sull’interfaccia e sull’architettura applicativa sono riservati. Il software è fornito "così com’è" (AS IS), senza garanzie implicite o esplicite.',
-    shortcutsHint: 'Scorciatoie: Ctrl+O (Apri) • Ctrl+S (Esporta) • Ctrl+V (Incolla) • Ctrl+Shift+Invio (RAM) • Alt+1..9 (Strumenti) • Alt+L (Lingua)'
+    shortcutsHint: 'Scorciatoie: Ctrl+O (Apri) • Ctrl+S (Esporta) • Ctrl+V (Incolla) • Ctrl+Shift+Invio (RAM) • Alt+1..9 (Strumenti) • Alt+L (Lingua)',
+    toolImgToPdf: 'Immagini in PDF',
+    img2pdfSizeLabel: 'Formato Pagina',
+    img2pdfSizeFit: 'Adatta all\'immagine',
+    img2pdfOrientLabel: 'Orientamento',
+    img2pdfOrientAuto: 'Automatico',
+    img2pdfOrientPortrait: 'Verticale',
+    img2pdfOrientLandscape: 'Orizzontale',
+    img2pdfMarginLabel: 'Margini',
+    img2pdfMarginNone: 'Nessuno (0 pt)',
+    img2pdfMarginSmall: 'Piccoli (20 pt)',
+    img2pdfMarginMedium: 'Medi (40 pt)'
   },
   en: {
     appTitle: 'IOwnPDF',
@@ -139,7 +150,18 @@ export const translations = {
     aboutPrivacyBody: 'IOwnPDF runs strictly client-side via WebAssembly and Web Workers. No documents, metadata, or telemetry ever leave the local device. All data is processed in volatile RAM and wiped upon closing the session.',
     aboutLicenseTitle: 'Copyright & Disclaimer of Warranty',
     aboutLicenseBody: 'All rights to the user interface and application architecture are reserved. This software is provided "AS IS", without warranty of any kind.',
-    shortcutsHint: 'Shortcuts: Ctrl+O (Open) • Ctrl+S (Export) • Ctrl+V (Paste) • Ctrl+Shift+Enter (RAM) • Alt+1..9 (Tools) • Alt+L (Lang)'
+    shortcutsHint: 'Shortcuts: Ctrl+O (Open) • Ctrl+S (Export) • Ctrl+V (Paste) • Ctrl+Shift+Enter (RAM) • Alt+1..9 (Tools) • Alt+L (Lang)',
+    toolImgToPdf: 'Images to PDF',
+    img2pdfSizeLabel: 'Page Size',
+    img2pdfSizeFit: 'Fit to image',
+    img2pdfOrientLabel: 'Orientation',
+    img2pdfOrientAuto: 'Auto',
+    img2pdfOrientPortrait: 'Portrait',
+    img2pdfOrientLandscape: 'Landscape',
+    img2pdfMarginLabel: 'Margins',
+    img2pdfMarginNone: 'None (0 pt)',
+    img2pdfMarginSmall: 'Small (20 pt)',
+    img2pdfMarginMedium: 'Medium (40 pt)'
   }
 } as const;
 

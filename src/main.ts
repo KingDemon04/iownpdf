@@ -4,7 +4,9 @@ import { i18n } from './i18n/i18n';
 import type {
   SplitOutputFile,
   PageNumberPosition,
-  PageNumberFormat
+  PageNumberFormat,
+  ImagePageSize,
+  ImageOrientation
 } from './core/pdfActions';
 import { compressPdf, convertToPdfA } from './core/gsClient';
 import type { CompressionQuality, PdfAConformance } from './workers/gsWorker';
@@ -17,6 +19,7 @@ export type ActiveTool =
   | 'watermark'
   | 'sanitize'
   | 'pdf2img'
+  | 'img2pdf'
   | 'compress'
   | 'pdfa';
 
@@ -27,15 +30,28 @@ export interface LoadedPdfFile {
   buffer: ArrayBuffer;
 }
 
+export interface LoadedImageFile {
+  id: string;
+  name: string;
+  size: number;
+  file: File;
+  previewUrl: string;
+}
+
 const state = {
   activeTool: 'merge' as ActiveTool,
-  files: [] as LoadedPdfFile[]
+  files: [] as LoadedPdfFile[],
+  imageFiles: [] as LoadedImageFile[]
 };
 
 const toolOptionsEl = document.getElementById('tool-options')!;
 const processBtn = document.getElementById('process-btn') as HTMLButtonElement;
 const chainBtn = document.getElementById('chain-btn') as HTMLButtonElement;
 const chainToast = document.getElementById('chain-toast')!;
+const dropzone = document.getElementById('dropzone')!;
+const fileInput = document.getElementById('file-input') as HTMLInputElement;
+const workspaceArea = document.getElementById('workspace-area')!;
+const fileListEl = document.getElementById('file-list')!;
 
 function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) {
@@ -44,11 +60,29 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function hasActiveFiles(): boolean {
+  return state.activeTool === 'img2pdf'
+    ? state.imageFiles.length > 0
+    : state.files.length > 0;
+}
+
+function clearImageFiles(): void {
+  state.imageFiles.forEach((img) => URL.revokeObjectURL(img.previewUrl));
+  state.imageFiles = [];
+}
+
 // ============================================================================
 // 1. RENDERING DINAMICO DEL PANNELLO OPZIONI (#tool-options)
 // ============================================================================
 
 function renderToolOptions(): void {
+  // Aggiorna i tipi di file accettati dalla dropzone
+  if (state.activeTool === 'img2pdf') {
+    fileInput.accept = 'image/png,image/jpeg,image/webp,image/bmp,image/gif,image/avif';
+  } else {
+    fileInput.accept = 'application/pdf';
+  }
+
   // Nasconde il pulsante "Applica in RAM" solo su PDF->Immagini (che produce PNG/JPG e non un PDF)
   if (state.activeTool === 'pdf2img') {
     chainBtn.classList.add('hidden');
@@ -110,8 +144,8 @@ function renderToolOptions(): void {
         </div>
       `;
       if (state.files.length > 0) {
-          const gridEl = document.getElementById('organize-grid')!;
-          import('./core/pageOrganizer').then(({ renderOrganizerGrid, rotateAllPages, reversePagesOrder }) => {
+        const gridEl = document.getElementById('organize-grid')!;
+        import('./core/pageOrganizer').then(({ renderOrganizerGrid, rotateAllPages, reversePagesOrder }) => {
           renderOrganizerGrid(state.files[0].buffer, gridEl);
           document.getElementById('btn-rotate-all-right')?.addEventListener('click', () => rotateAllPages(gridEl, 90));
           document.getElementById('btn-rotate-all-left')?.addEventListener('click', () => rotateAllPages(gridEl, -90));
@@ -195,6 +229,42 @@ function renderToolOptions(): void {
       `;
       break;
 
+    case 'img2pdf':
+      toolOptionsEl.innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 max-w-2xl">
+          <div class="flex flex-col gap-1.5">
+            <label for="img2pdf-size" class="text-xs font-semibold text-slate-300" data-i18n="img2pdfSizeLabel"></label>
+            <select id="img2pdf-size" class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-indigo-500">
+              <option value="fit" data-i18n="img2pdfSizeFit"></option>
+              <option value="a4">A4</option>
+              <option value="letter">US Letter</option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label for="img2pdf-orient" class="text-xs font-semibold text-slate-300" data-i18n="img2pdfOrientLabel"></label>
+            <select id="img2pdf-orient" disabled class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 disabled:opacity-40 focus:outline-none focus:border-indigo-500">
+              <option value="auto" data-i18n="img2pdfOrientAuto"></option>
+              <option value="portrait" data-i18n="img2pdfOrientPortrait"></option>
+              <option value="landscape" data-i18n="img2pdfOrientLandscape"></option>
+            </select>
+          </div>
+          <div class="flex flex-col gap-1.5">
+            <label for="img2pdf-margin" class="text-xs font-semibold text-slate-300" data-i18n="img2pdfMarginLabel"></label>
+            <select id="img2pdf-margin" class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm text-slate-100 focus:outline-none focus:border-indigo-500">
+              <option value="0" data-i18n="img2pdfMarginNone"></option>
+              <option value="20" data-i18n="img2pdfMarginSmall"></option>
+              <option value="40" data-i18n="img2pdfMarginMedium"></option>
+            </select>
+          </div>
+        </div>
+      `;
+      const sizeSel = document.getElementById('img2pdf-size') as HTMLSelectElement | null;
+      const orientSel = document.getElementById('img2pdf-orient') as HTMLSelectElement | null;
+      sizeSel?.addEventListener('change', () => {
+        if (orientSel) orientSel.disabled = sizeSel.value === 'fit';
+      });
+      break;
+
     case 'compress':
       toolOptionsEl.innerHTML = `
         <div class="flex flex-col gap-3 max-w-md">
@@ -270,6 +340,7 @@ toolButtons.forEach((btn) => {
 
     state.activeTool = btn.dataset.tool as ActiveTool;
     renderToolOptions();
+    renderFileList();
   });
 });
 
@@ -280,14 +351,24 @@ refreshLangUI();
 // 3. CARICAMENTO FILE E CODA RIORDINABILE
 // ============================================================================
 
-const dropzone = document.getElementById('dropzone')!;
-const fileInput = document.getElementById('file-input') as HTMLInputElement;
-const workspaceArea = document.getElementById('workspace-area')!;
-const fileListEl = document.getElementById('file-list')!;
-
 let fileListSortable: Sortable | null = null;
 
 async function handleFiles(fileList: FileList | File[]) {
+  if (state.activeTool === 'img2pdf') {
+    for (const file of Array.from(fileList)) {
+      if (!file.type.startsWith('image/')) continue;
+      state.imageFiles.push({
+        id: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
+        file,
+        previewUrl: URL.createObjectURL(file)
+      });
+    }
+    renderFileList();
+    return;
+  }
+
   for (const file of Array.from(fileList)) {
     if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) continue;
     const buffer = await file.arrayBuffer();
@@ -310,7 +391,10 @@ function renderFileList(): void {
     fileListSortable = null;
   }
 
-  if (state.files.length === 0) {
+  const isImgMode = state.activeTool === 'img2pdf';
+  const activeList = isImgMode ? state.imageFiles : state.files;
+
+  if (activeList.length === 0) {
     workspaceArea.classList.add('hidden');
     workspaceArea.classList.remove('flex');
     return;
@@ -319,9 +403,13 @@ function renderFileList(): void {
   workspaceArea.classList.remove('hidden');
   workspaceArea.classList.add('flex');
 
-  fileListEl.innerHTML = state.files
-    .map(
-      (f, idx) => `
+  fileListEl.innerHTML = activeList
+    .map((f, idx) => {
+      const thumb =
+        isImgMode && 'previewUrl' in f
+          ? `<img src="${f.previewUrl}" alt="" class="w-8 h-8 rounded object-cover border border-slate-700 shrink-0" />`
+          : '';
+      return `
       <li
         data-id="${f.id}"
         class="file-item px-3.5 py-2.5 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 flex items-center justify-between gap-3 text-sm select-none cursor-grab active:cursor-grabbing transition"
@@ -331,6 +419,7 @@ function renderFileList(): void {
           <span class="w-5 h-5 rounded bg-slate-800 text-slate-400 text-xs font-semibold flex items-center justify-center shrink-0">
             ${idx + 1}
           </span>
+          ${thumb}
           <span class="truncate font-medium text-slate-200">${f.name}</span>
         </div>
         <div class="flex items-center gap-3 shrink-0">
@@ -343,14 +432,21 @@ function renderFileList(): void {
             ✕
           </button>
         </div>
-      </li>`
-    )
+      </li>`;
+    })
     .join('');
 
   fileListEl.querySelectorAll<HTMLButtonElement>('.remove-file-btn').forEach((btn) => {
     btn.addEventListener('click', (e: MouseEvent) => {
       e.stopPropagation();
-      state.files = state.files.filter((f) => f.id !== btn.dataset.removeId);
+      const id = btn.dataset.removeId;
+      if (isImgMode) {
+        const target = state.imageFiles.find((f) => f.id === id);
+        if (target) URL.revokeObjectURL(target.previewUrl);
+        state.imageFiles = state.imageFiles.filter((f) => f.id !== id);
+      } else {
+        state.files = state.files.filter((f) => f.id !== id);
+      }
       renderFileList();
       if (state.activeTool === 'organize') renderToolOptions();
     });
@@ -365,7 +461,11 @@ function renderFileList(): void {
       const orderedIds = Array.from(fileListEl.querySelectorAll<HTMLElement>('.file-item')).map(
         (li) => li.dataset.id!
       );
-      state.files.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+      if (isImgMode) {
+        state.imageFiles.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+      } else {
+        state.files.sort((a, b) => orderedIds.indexOf(a.id) - orderedIds.indexOf(b.id));
+      }
       renderFileList();
       if (state.activeTool === 'organize') renderToolOptions();
     }
@@ -388,7 +488,11 @@ dropzone.addEventListener('drop', (e) => {
   if (e.dataTransfer?.files) handleFiles(e.dataTransfer.files);
 });
 document.getElementById('clear-files')!.addEventListener('click', () => {
-  state.files = [];
+  if (state.activeTool === 'img2pdf') {
+    clearImageFiles();
+  } else {
+    state.files = [];
+  }
   renderFileList();
 });
 
@@ -423,6 +527,24 @@ function setProcessingState(isProcessing: boolean): void {
  * Esegue lo strumento corrente e restituisce il singolo PDF prodotto (bytes + nuovo nome).
  */
 async function produceSinglePdfResult(): Promise<{ bytes: Uint8Array; fileName: string } | null> {
+  if (state.activeTool === 'img2pdf') {
+    const { imagesToPdf } = await import('./core/pdfActions');
+    const sizeEl = document.getElementById('img2pdf-size') as HTMLSelectElement;
+    const orientEl = document.getElementById('img2pdf-orient') as HTMLSelectElement;
+    const marginEl = document.getElementById('img2pdf-margin') as HTMLSelectElement;
+
+    const bytes = await imagesToPdf(
+      state.imageFiles.map((i) => i.file),
+      {
+        pageSize: (sizeEl?.value as ImagePageSize) || 'fit',
+        orientation: (orientEl?.value as ImageOrientation) || 'auto',
+        margin: parseInt(marginEl?.value || '0', 10)
+      }
+    );
+    const firstImgBase = state.imageFiles[0].name.replace(/\.[^.]+$/, '');
+    return { bytes, fileName: `${firstImgBase}_images.pdf` };
+  }
+
   const firstFile = state.files[0];
   const baseName = firstFile.name.replace(/\.pdf$/i, '');
 
@@ -533,7 +655,7 @@ async function produceSinglePdfResult(): Promise<{ bytes: Uint8Array; fileName: 
 
 // Pulsante 1: ⚡ Applica in RAM e Continua (Chaining multi-operazione)
 chainBtn.addEventListener('click', async () => {
-  if (state.files.length === 0) return;
+  if (!hasActiveFiles()) return;
 
   try {
     setProcessingState(true);
@@ -550,9 +672,15 @@ chainBtn.addEventListener('click', async () => {
       }
     ];
 
-    renderFileList();
-    if (state.activeTool === 'organize') {
-      renderToolOptions();
+    if (state.activeTool === 'img2pdf') {
+      clearImageFiles();
+      const nextBtn = document.querySelector<HTMLButtonElement>('.tool-btn[data-tool="compress"]');
+      nextBtn?.click();
+    } else {
+      renderFileList();
+      if (state.activeTool === 'organize') {
+        renderToolOptions();
+      }
     }
 
     // Mostra notifica Toast di conferma per 3.5 secondi
@@ -591,11 +719,14 @@ async function acquireSaveHandle(
 
 // Pulsante 2: Elabora ed Esporta su disco (con scelta percorso immediata!)
 processBtn.addEventListener('click', async () => {
-  if (state.files.length === 0) return;
+  if (!hasActiveFiles()) return;
 
   try {
     const firstFile = state.files[0];
-    const baseName = firstFile.name.replace(/\.pdf$/i, '');
+    const baseName =
+      state.activeTool === 'img2pdf'
+        ? state.imageFiles[0].name.replace(/\.[^.]+$/, '')
+        : firstFile.name.replace(/\.pdf$/i, '');
 
     // Caso speciale 1: Split in modalità ZIP o Cartella
     if (state.activeTool === 'split') {
@@ -647,7 +778,7 @@ processBtn.addEventListener('click', async () => {
       return;
     }
 
-    // Tutti gli altri strumenti (Merge, Split singolo, Organize, Number, Watermark, Sanitize, Compress, PDF/A)
+    // Tutti gli altri strumenti (Merge, Split singolo, Organize, Number, Watermark, Sanitize, Img2Pdf, Compress, PDF/A)
     const suffixMap: Record<string, string> = {
       merge: 'merged',
       split: 'split',
@@ -655,6 +786,7 @@ processBtn.addEventListener('click', async () => {
       number: 'numbered',
       watermark: 'watermarked',
       sanitize: 'sanitized',
+      img2pdf: 'images',
       compress: 'compressed',
       pdfa: `PDFA-${(document.getElementById('pdfa-standard') as HTMLSelectElement)?.value || '2'}b`
     };
@@ -776,7 +908,7 @@ export async function saveMultiplePdfFiles(
 // ============================================================================
 
 window.addEventListener('keydown', (e: KeyboardEvent) => {
-// Intercetta F5, Ctrl+R e Ctrl+Shift+R per evitare il bypass del Service Worker (Hard Reload)
+  // Intercetta F5, Ctrl+R e Ctrl+Shift+R per evitare il bypass del Service Worker (Hard Reload)
   const isReloadKey =
     e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r');
 
@@ -787,6 +919,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
       e.preventDefault();
       // Reset pulito dello stato in RAM senza tentare connessioni di rete
       state.files = [];
+      clearImageFiles();
       renderFileList();
       renderToolOptions();
       return;
@@ -803,7 +936,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
   // 1. Ctrl + S oppure Ctrl + Invio -> Elabora ed Esporta
   if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 's' || (e.key === 'Enter' && !e.shiftKey))) {
     e.preventDefault();
-    if (!processBtn.disabled && state.files.length > 0) {
+    if (!processBtn.disabled && hasActiveFiles()) {
       processBtn.click();
     }
     return;
@@ -812,13 +945,13 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
   // 2. Ctrl + Shift + Invio -> Applica in RAM e Continua (Chaining)
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'Enter') {
     e.preventDefault();
-    if (!chainBtn.disabled && !chainBtn.classList.contains('hidden') && state.files.length > 0) {
+    if (!chainBtn.disabled && !chainBtn.classList.contains('hidden') && hasActiveFiles()) {
       chainBtn.click();
     }
     return;
   }
 
-  // 3. Ctrl + O -> Apri selettore file PDF
+  // 3. Ctrl + O -> Apri selettore file
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
     e.preventDefault();
     fileInput.click();
@@ -845,10 +978,18 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
   }
 
   // 6. Tasto Canc (Delete) -> Svuota la coda dei file (solo se il modale è chiuso)
-  if (e.key === 'Delete' && state.files.length > 0 && aboutModal.classList.contains('hidden')&&
-    !document.getElementById('page-preview-modal')) {
+  if (
+    e.key === 'Delete' &&
+    hasActiveFiles() &&
+    aboutModal.classList.contains('hidden') &&
+    !document.getElementById('page-preview-modal')
+  ) {
     e.preventDefault();
-    state.files = [];
+    if (state.activeTool === 'img2pdf') {
+      clearImageFiles();
+    } else {
+      state.files = [];
+    }
     renderFileList();
   }
 
@@ -860,7 +1001,7 @@ window.addEventListener('keydown', (e: KeyboardEvent) => {
 });
 
 // ============================================================================
-// 7. INCOLLA FILE PDF DAGLI APPUNTI (CTRL + V)
+// 7. INCOLLA FILE DAGLI APPUNTI (CTRL + V)
 // ============================================================================
 
 window.addEventListener('paste', async (e: ClipboardEvent) => {
@@ -873,7 +1014,6 @@ window.addEventListener('paste', async (e: ClipboardEvent) => {
     await handleFiles(pastedFiles);
   }
 });
-
 
 window.addEventListener('load', () => {
   setTimeout(() => {
